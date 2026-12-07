@@ -5,7 +5,10 @@ from datetime import datetime
 from flask import Flask, render_template, request, send_file, session, abort
 import secrets
 import hmac
-from urllib.parse import urlsplit
+from core.utils.validators import validate_url, public_ip
+from threading import Lock
+from time import monotonic
+from uuid import uuid4
 from core.detection.risk_engine import classify
 
 from modules.email_analyzer.header_analyzer import analyze_header
@@ -57,6 +60,17 @@ def get_map_data():
 template_dir = resource_path("ui/dashboard/templates")
 app = Flask(__name__, template_folder=template_dir)
 app.secret_key = secrets.token_hex(32)
+_request_lock = Lock()
+_last_external = float("-inf")
+
+def allow_external():
+    global _last_external
+    with _request_lock:
+        now = monotonic()
+        if now - _last_external < 60:
+            return False
+        _last_external = now
+        return True
 app.config.update(MAX_CONTENT_LENGTH=65536, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")
 
 @app.after_request
@@ -85,12 +99,15 @@ def dashboard():
             abort(400)
         if url:
             try:
-                parsed = urlsplit(url)
-                if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
-                    abort(400)
+                validate_url(url)
             except ValueError:
                 abort(400)
 
+        if not url and not header.strip():
+            abort(400)
+        external = request.form.get("share_url") == "yes" or request.form.get("share_ip") == "yes"
+        if external and not allow_external():
+            abort(429)
         email_result = {}
         url_result = {}
         geoip_result = {}
@@ -107,6 +124,13 @@ def dashboard():
                 email_result = analyze_header(header)
                 ip = email_result.get("origin_ip")
 
+                if ip and request.form.get("share_ip") == "yes":
+                    try:
+                        ip = public_ip(ip)
+                    except ValueError:
+                        ip = None
+                else:
+                    ip = None
                 if ip:
                     geoip_result = lookup_ip_geo(ip)
                     shodan_result = lookup_ip_shodan(ip)
@@ -123,6 +147,7 @@ def dashboard():
 
             result.update(classify(url_result, email_result))
             report = {
+                "classification": classify(url_result, email_result),
                 "timestamp": str(datetime.now()),
                 "url_result": url_result,
                 "email_result": email_result,
@@ -130,12 +155,12 @@ def dashboard():
                 "shodan": shodan_result
             }
 
-            name = f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+            name = f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid4().hex}.json"
 
             with open(os.path.join(reports_dir(), name), "w", encoding="utf-8") as f:
                 json.dump(report, f, indent=4)
 
-            status = "Análise concluída com sucesso."
+            status = "Análise parcial." if result["incomplete"] else "Análise concluída."
 
         except Exception as e:
             error = "Falha na análise. Resultado inconclusivo."
