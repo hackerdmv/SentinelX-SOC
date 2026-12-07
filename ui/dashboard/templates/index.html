@@ -131,6 +131,7 @@ button {
         <label>URL</label>
         <input name="url" placeholder="https://exemplo.com">
 
+        <label><input type="checkbox" name="share_ip" value="yes" style="width:auto"> Autorizo consultar o IP público identificado em GeoIP e Shodan.</label>
         <label>Email Header</label>
         <textarea name="header" placeholder="Cole aqui o cabeçalho completo do e-mail"></textarea>
 
@@ -150,7 +151,8 @@ button {
     <div class="title">CLASSIFICAÇÃO</div>
     <div class="result">
 Severidade: {{ result.get("severity", "N/A") }}
-Score: {{ result.get("final_score", 0) }}
+Score: {{ result.get("final_score") if result.get("final_score") is not none else "N/A" }}
+{% if result.get("incomplete") %}Evidências incompletas — não interpretar como seguro.{% endif %}
 
 {% if (result.get("final_score") or 0) >= 80 %}
 <span class="critical">🚨 ATAQUE CRÍTICO DETECTADO - BLOQUEAR IMEDIATAMENTE 🚨</span>
@@ -220,7 +222,7 @@ Erro: {{ geoip.get("error", None) }}
     </div>
 
     {% if geoip.get("lat") and geoip.get("lon") %}
-    <div class="title">MAPA DE ATAQUE — ORIGEM → ALVO</div>
+    <div class="title">GEOLOCALIZAÇÃO ESTIMADA DO IP — NÃO COMPROVA ORIGEM DE ATAQUE</div>
     <div id="map"></div>
     {% endif %}
     {% endif %}
@@ -294,8 +296,7 @@ Severidade: {{ a.get("severity", "N/A") }}
 var attackerLat = {{ geoip.get("lat") | tojson }};
 var attackerLon = {{ geoip.get("lon") | tojson }};
 
-var targetLat = -22.7592;
-var targetLon = -43.4511;
+
 
 var map = L.map('map').setView([0, 0], 2);
 
@@ -303,32 +304,11 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: 'OpenStreetMap'
 }).addTo(map);
 
-var attacker = L.marker([attackerLat, attackerLon]).addTo(map);
-attacker.bindPopup(
-    "<b>ORIGEM</b><br>" +
-    "IP: {{ geoip.get("ip", "N/A") }}<br>" +
-    "País: {{ geoip.get("country", "N/A") }}<br>" +
-    "Cidade: {{ geoip.get("city", "N/A") }}"
-);
-
-var target = L.marker([targetLat, targetLon]).addTo(map);
-target.bindPopup("<b>ALVO</b><br>Brasil");
-
-var line = L.polyline(
-    [
-        [attackerLat, attackerLon],
-        [targetLat, targetLon]
-    ],
-    {
-        color: '#00ff88',
-        weight: 3,
-        opacity: 0.9
-    }
-).addTo(map);
-
-map.fitBounds(line.getBounds(), {
-    padding: [40, 40]
-});
+var marker = L.marker([attackerLat, attackerLon]).addTo(map);
+var popup = document.createElement("span");
+popup.textContent = "IP: " + {{ geoip.get("ip", "N/A") | tojson }} + " — " + {{ geoip.get("country", "N/A") | tojson }};
+marker.bindPopup(popup);
+map.setView([attackerLat, attackerLon], 5);
 </script>
 {% endif %}
 {% endif %}
