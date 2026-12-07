@@ -126,6 +126,8 @@ button {
     <p>Cyber Threat Analyzer | VirusTotal | GeoIP | Shodan | IOC | Monitoramento</p>
 
     <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <label><input type="checkbox" name="share_url" value="yes" style="width:auto"> Autorizo enviar a URL completa ao VirusTotal (pode conter dados sensíveis).</label>
         <label>URL</label>
         <input name="url" placeholder="https://exemplo.com">
 
@@ -150,14 +152,14 @@ button {
 Severidade: {{ result.get("severity", "N/A") }}
 Score: {{ result.get("final_score", 0) }}
 
-{% if result.get("final_score", 0) >= 80 %}
+{% if (result.get("final_score") or 0) >= 80 %}
 <span class="critical">🚨 ATAQUE CRÍTICO DETECTADO - BLOQUEAR IMEDIATAMENTE 🚨</span>
 {% elif result.get("severity") == "ALTO" %}
 <span class="critical">AÇÃO: BLOQUEAR E MONITORAR</span>
 {% elif result.get("severity") == "MÉDIO" %}
 <span class="medium">AÇÃO: INVESTIGAR</span>
 {% else %}
-<span class="safe">AÇÃO: OK</span>
+<span class="medium">AÇÃO: MONITORAR / VERIFICAR EVIDÊNCIAS</span>
 {% endif %}
     </div>
 
@@ -289,8 +291,8 @@ Severidade: {{ a.get("severity", "N/A") }}
 {% set geoip = result.get("geoip", {}) %}
 {% if geoip and geoip.get("enabled") and geoip.get("lat") and geoip.get("lon") %}
 <script>
-var attackerLat = {{ geoip.get("lat") }};
-var attackerLon = {{ geoip.get("lon") }};
+var attackerLat = {{ geoip.get("lat") | tojson }};
+var attackerLon = {{ geoip.get("lon") | tojson }};
 
 var targetLat = -22.7592;
 var targetLon = -43.4511;
