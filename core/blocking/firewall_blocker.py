@@ -1,35 +1,15 @@
-import subprocess
+"""Phase 1: simulation only; no operating-system changes."""
+from ipaddress import ip_address
+import re
+
 
 def block_ip(ip):
+    target = str(ip_address(ip))
+    return {"status": "simulated", "target": target, "type": "ip"}
 
-    try:
-
-        rule_name = f"SentinelX_Block_{ip}"
-
-        command = f'netsh advfirewall firewall add rule name="{rule_name}" dir=in action=block remoteip={ip}'
-
-        subprocess.run(command, shell=True)
-
-        print(f"[+] IP BLOQUEADO: {ip}")
-
-    except Exception as e:
-
-        print(f"[ERRO BLOCK IP] {e}")
 
 def block_domain(domain):
-
-    try:
-
-        hosts_path = r"C:\Windows\System32\drivers\etc\hosts"
-
-        entry = f"\n127.0.0.1 {domain}\n"
-
-        with open(hosts_path, "a") as hosts:
-
-            hosts.write(entry)
-
-        print(f"[+] DOMÍNIO BLOQUEADO: {domain}")
-
-    except Exception as e:
-
-        print(f"[ERRO BLOCK DOMAIN] {e}")
+    target = domain.rstrip(".").encode("idna").decode("ascii").lower()
+    if len(target) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in target.split(".")):
+        raise ValueError("Invalid domain")
+    return {"status": "simulated", "target": target, "type": "domain"}
