@@ -85,8 +85,12 @@ for folder in folders:
 
 # Criar arquivos
 for file, content in files.items():
-    with open(file, "w", encoding="utf-8") as f:
-        f.write(content)
+    try:
+        with open(file, "x", encoding="utf-8") as f:
+            f.write(content)
+    except FileExistsError:
+        print(f"[=] Preservado: {file}")
+        continue
 
     print(f"[+] Arquivo criado: {file}")
 
