@@ -1,6 +1,7 @@
 import time
 import json
 import os
+from core.detection.risk_engine import classify
 from datetime import datetime
 
 from modules.url_scanner.url_analyzer import analyze_url
@@ -67,7 +68,7 @@ def monitor_once():
 
     for url in targets.get("urls", []):
         url_result = analyze_url(url)
-        vt_result = check_url_virustotal(url)
+        vt_result = {"enabled": False, "error": "Envio externo desabilitado no monitor"}
 
         url_result["virustotal"] = vt_result
 
@@ -77,8 +78,9 @@ def monitor_once():
         if vt_result.get("suspicious", 0) > 0:
             vt_score += 40
 
-        score = max(url_result.get("risk_score", 0), vt_score)
-        severity = get_severity(score)
+        classification = classify(url_result)
+        score = classification["final_score"] or 0
+        severity = classification["severity"]
 
         domain = url_result.get("domain")
 
