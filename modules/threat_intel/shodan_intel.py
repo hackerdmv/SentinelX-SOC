@@ -68,7 +68,7 @@ def lookup_ip_shodan(ip):
     except Exception as e:
         return {
             "enabled": True,
-            "error": str(e),
+            "error": "Shodan indisponível",
             "ip": ip,
             "org": None,
             "isp": None,
