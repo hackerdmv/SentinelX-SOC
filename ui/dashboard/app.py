@@ -2,7 +2,11 @@ import os
 import sys
 import json
 from datetime import datetime
-from flask import Flask, render_template, request, send_file
+from flask import Flask, render_template, request, send_file, session, abort
+import secrets
+import hmac
+from urllib.parse import urlsplit
+from core.detection.risk_engine import classify
 
 from modules.email_analyzer.header_analyzer import analyze_header
 from modules.url_scanner.url_analyzer import analyze_url
@@ -52,6 +56,15 @@ def get_map_data():
 
 template_dir = resource_path("ui/dashboard/templates")
 app = Flask(__name__, template_folder=template_dir)
+app.secret_key = secrets.token_hex(32)
+app.config.update(MAX_CONTENT_LENGTH=65536, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")
+
+@app.after_request
+def security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -61,9 +74,22 @@ def dashboard():
     status = "Dashboard carregado com sucesso."
     error = None
 
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_hex(32)
     if request.method == "POST":
+        if not hmac.compare_digest(request.form.get("csrf_token", "").encode(), session["csrf_token"].encode()):
+            abort(403)
         url = request.form.get("url", "")
         header = request.form.get("header", "")
+        if len(url) > 2048 or len(header) > 32768:
+            abort(400)
+        if url:
+            try:
+                parsed = urlsplit(url)
+                if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+                    abort(400)
+            except ValueError:
+                abort(400)
 
         email_result = {}
         url_result = {}
@@ -74,7 +100,7 @@ def dashboard():
             if url:
                 url_result = analyze_url(url)
 
-                vt = check_url_virustotal(url)
+                vt = check_url_virustotal(url) if request.form.get("share_url") == "yes" else {"enabled": False, "error": "Envio não autorizado"}
                 url_result["virustotal"] = vt
 
             if header:
@@ -95,6 +121,7 @@ def dashboard():
                 "shodan": shodan_result
             }
 
+            result.update(classify(url_result, email_result))
             report = {
                 "timestamp": str(datetime.now()),
                 "url_result": url_result,
@@ -111,7 +138,8 @@ def dashboard():
             status = "Análise concluída com sucesso."
 
         except Exception as e:
-            error = str(e)
+            error = "Falha na análise. Resultado inconclusivo."
+            status = "Análise incompleta."
 
     return render_template(
         "index.html",
@@ -124,4 +152,4 @@ def dashboard():
 
 
 if __name__ == "__main__":
-    app.run(port=5050)
+    app.run(host="127.0.0.1", port=5050, debug=False)
