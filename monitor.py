@@ -7,7 +7,7 @@ from datetime import datetime
 from modules.url_scanner.url_analyzer import analyze_url
 from modules.email_analyzer.header_analyzer import analyze_header
 from modules.campaign_detector.campaign_detector import register_indicator, detect_campaigns
-from modules.threat_intel.virustotal import check_url_virustotal
+from core.utils.validators import validate_url
 
 
 MONITOR_FILE = "data/monitor/targets.json"
@@ -67,16 +67,14 @@ def monitor_once():
     print("\n[+] SentinelX Monitor executando ciclo...\n")
 
     for url in targets.get("urls", []):
+        try:
+            validate_url(url)
+        except ValueError:
+            continue
         url_result = analyze_url(url)
         vt_result = {"enabled": False, "error": "Envio externo desabilitado no monitor"}
 
         url_result["virustotal"] = vt_result
-
-        vt_score = 0
-        if vt_result.get("malicious", 0) > 0:
-            vt_score += 80
-        if vt_result.get("suspicious", 0) > 0:
-            vt_score += 40
 
         classification = classify(url_result)
         score = classification["final_score"] or 0
@@ -103,8 +101,9 @@ def monitor_once():
     for header in targets.get("headers", []):
         email_result = analyze_header(header)
 
-        score = email_result.get("risk_score", 0)
-        severity = get_severity(score)
+        classification = classify(email=email_result)
+        score = classification["final_score"] or 0
+        severity = classification["severity"]
         ip = email_result.get("origin_ip")
 
         if score >= 70 and ip:
