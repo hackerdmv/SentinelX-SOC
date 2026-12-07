@@ -59,10 +59,13 @@ def check_url_virustotal(url):
             }
 
         data = report.json()["data"]["attributes"]
+        if data.get("status") != "completed":
+            return {"enabled": True, "status": "pending", "error": "Análise inconclusiva"}
         stats = data.get("stats", {})
 
         return {
             "enabled": True,
+            "status": "completed",
             "error": None,
             "malicious": stats.get("malicious", 0),
             "suspicious": stats.get("suspicious", 0),
@@ -73,7 +76,7 @@ def check_url_virustotal(url):
     except Exception as e:
         return {
             "enabled": True,
-            "error": str(e),
+            "error": "VirusTotal indisponível",
             "malicious": 0,
             "suspicious": 0,
             "harmless": 0,
